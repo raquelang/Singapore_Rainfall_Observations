@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Singapore Rainfall Observations</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { height:100%; overflow:hidden; }
+body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; background:#0d1117; color:#e6edf3; display:flex; flex-direction:column; }
+
+#hdr { background:#161b22; border-bottom:1px solid #21262d; padding:8px 14px; display:flex; align-items:center; justify-content:space-between; flex-shrink:0; min-height:44px; }
+#hdr-left { display:flex; align-items:center; gap:10px; }
+#dot { width:10px; height:10px; border-radius:50%; background:#555; flex-shrink:0; }
+#dot.live  { background:#3fb950; animation:bg 2s infinite; }
+#dot.rain  { background:#58a6ff; animation:br 1.5s infinite; }
+@keyframes bg { 0%,100%{box-shadow:0 0 0 0 rgba(63,185,80,.5)} 50%{box-shadow:0 0 0 5px rgba(63,185,80,0)} }
+@keyframes br { 0%,100%{box-shadow:0 0 0 0 rgba(88,166,255,.5)} 50%{box-shadow:0 0 0 5px rgba(88,166,255,0)} }
+#hdr-title { font-size:13px; font-weight:600; }
+#hdr-sub   { font-size:10px; color:#8b949e; }
+#pill { font-size:10px; padding:3px 8px; border-radius:4px; border:1px solid #30363d; color:#8b949e; white-space:nowrap; cursor:pointer; }
+#pill.ok   { color:#3fb950; border-color:rgba(63,185,80,.4); background:rgba(63,185,80,.08); }
+#pill.err  { color:#f85149; border-color:rgba(248,81,73,.4); background:rgba(248,81,73,.08); }
+#pill.warn { color:#d29922; border-color:rgba(210,153,34,.4); background:rgba(210,153,34,.08); }
+
+#body { display:flex; flex:1; overflow:hidden; position:relative; }
+#map  { flex:1; min-width:0; }
+
+#side { width:250px; background:#161b22; border-left:1px solid #21262d; display:flex; flex-direction:column; overflow:hidden; flex-shrink:0; }
+
+#stats { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:#21262d; flex-shrink:0; }
+.sbox { background:#161b22; padding:8px 10px; }
+.slabel { font-size:9px; color:#8b949e; text-transform:uppercase; letter-spacing:.5px; margin-bottom:2px; }
+.sval { font-size:18px; font-weight:700; }
+.sval.blue { color:#58a6ff; }
+.sval.green { color:#3fb950; }
+.sval.red { color:#f85149; }
+
+/* legend */
+#legend { padding:8px 10px; border-bottom:1px solid #21262d; border-top:1px solid #21262d; flex-shrink:0; }
+.leg-title { font-size:9px; text-transform:uppercase; letter-spacing:.5px; color:#8b949e; margin-bottom:6px; }
+.leg-row { display:flex; align-items:center; gap:6px; margin-bottom:4px; font-size:10px; color:#8b949e; }
+.leg-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+
+#list-hdr { padding:7px 10px 5px; font-size:9px; text-transform:uppercase; letter-spacing:.5px; color:#8b949e; border-bottom:1px solid #21262d; flex-shrink:0; }
+#list { overflow-y:auto; flex:1; }
+#list::-webkit-scrollbar { width:3px; }
+#list::-webkit-scrollbar-thumb { background:#30363d; border-radius:2px; }
+
+.station-row { padding:7px 10px; border-bottom:1px solid #21262d; display:flex; align-items:center; justify-content:space-between; cursor:pointer; transition:background .12s; }
+.station-row:hover { background:#1c2128; }
+.station-name { font-size:10px; color:#c9d1d9; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-right:8px; }
+.station-val { font-size:11px; font-weight:700; flex-shrink:0; }
+
+#sbar { padding:5px 10px; font-size:9px; color:#555; border-top:1px solid #21262d; flex-shrink:0; display:flex; justify-content:space-between; }
+#retry-btn { font-size:9px; color:#58a6ff; cursor:pointer; text-decoration:underline; display:none; }
+
+#spin-wrap { position:absolute; inset:0; background:rgba(13,17,23,.75); display:flex; align-items:center; justify-content:center; z-index:9999; gap:8px; font-size:11px; color:#8b949e; }
+.spinner { width:13px; height:13px; border:2px solid #30363d; border-top-color:#58a6ff; border-radius:50%; animation:sp .7s linear infinite; }
+@keyframes sp { to{transform:rotate(360deg)} }
+
+.leaflet-container { background:#0d1117 !important; }
+.leaflet-popup-content-wrapper { background:#1c2128; color:#e6edf3; border:1px solid #30363d; border-radius:6px; box-shadow:none; }
+.leaflet-popup-tip { background:#1c2128; }
+.leaflet-popup-content { font-size:11px; line-height:1.6; margin:8px 10px; }
+</style>
+</head>
+<body>
+
+<div id="hdr">
+  <div id="hdr-left">
+    <div id="dot"></div>
+    <div>
+      <div id="hdr-title">Singapore Rainfall Observations</div>
+      <div id="hdr-sub">NEA / MSS real-time &mdash; updated every 5 minutes</div>
+    </div>
+  </div>
+  <span id="pill" class="warn" onclick="load()">connecting&hellip;</span>
+</div>
+
+<div id="body">
+  <div id="spin-wrap"><div class="spinner"></div>Fetching rainfall data&hellip;</div>
+  <div id="map"></div>
+  <div id="side">
+    <div id="stats">
+      <div class="sbox"><div class="slabel">Stations reporting rain</div><div class="sval blue" id="sv-raining">—</div></div>
+      <div class="sbox"><div class="slabel">Highest reading (mm)</div><div class="sval red" id="sv-max">—</div></div>
+    </div>
+
+    <div id="legend">
+      <div class="leg-title">Rainfall intensity</div>
+      <div class="leg-row"><div class="leg-dot" style="background:#ffffff22;border:1px solid #444"></div> No rain (0 mm)</div>
+      <div class="leg-row"><div class="leg-dot" style="background:#58a6ff"></div> Light (&lt;1 mm)</div>
+      <div class="leg-row"><div class="leg-dot" style="background:#1f6feb"></div> Moderate (1–5 mm)</div>
+      <div class="leg-row"><div class="leg-dot" style="background:#d29922"></div> Heavy (5–10 mm)</div>
+      <div class="leg-row"><div class="leg-dot" style="background:#f85149"></div> Very heavy (&gt;10 mm)</div>
+    </div>
+
+    <div id="list-hdr">All stations (sorted by rainfall)</div>
+    <div id="list"></div>
+    <div id="sbar"><span id="sbar-text">Connecting…</span><span id="retry-btn" onclick="load()">&#8635; Retry</span></div>
+  </div>
+</div>
+
+<script>
+const map = L.map('map',{center:[1.3521,103.8198],zoom:11,zoomControl:true,attributionControl:false});
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19}).addTo(map);
+L.control.attribution({prefix:false}).addAttribution('&copy; CartoDB | NEA data.gov.sg').addTo(map);
+
+const API = 'https://api-open.data.gov.sg/v2/real-time/api/rainfall';
+const PROXIES = [
+  'https://corsproxy.io/?url=' + encodeURIComponent(API),
+  'https://api.allorigins.win/raw?url=' + encodeURIComponent(API),
+  API
+];
+
+let markers = [], timer = null;
+
+function rainfallColor(val) {
+  if (val <= 0)  return { color:'#ffffff22', border:'#444', size:8 };
+  if (val < 1)   return { color:'#58a6ff', border:'#58a6ff', size:10 };
+  if (val < 5)   return { color:'#1f6feb', border:'#1f6feb', size:13 };
+  if (val < 10)  return { color:'#d29922', border:'#d29922', size:16 };
+  return           { color:'#f85149', border:'#f85149', size:20 };
+}
+
+function rainfallLabel(val) {
+  if (val <= 0) return 'No rain';
+  if (val < 1)  return 'Light rain';
+  if (val < 5)  return 'Moderate rain';
+  if (val < 10) return 'Heavy rain';
+  return 'Very heavy rain';
+}
+
+function stationColor(val) {
+  if (val <= 0) return '#555';
+  if (val < 1)  return '#58a6ff';
+  if (val < 5)  return '#1f6feb';
+  if (val < 10) return '#d29922';
+  return '#f85149';
+}
+
+function render(stations) {
+  markers.forEach(m => map.removeLayer(m)); markers = [];
+  const list = document.getElementById('list');
+  list.innerHTML = '';
+
+  const raining = stations.filter(s => s.value > 0).length;
+  const maxVal  = stations.length ? Math.max(...stations.map(s => s.value)) : 0;
+
+  document.getElementById('sv-raining').textContent = raining;
+  document.getElementById('sv-max').textContent = maxVal.toFixed(1);
+
+  const dot = document.getElementById('dot');
+  dot.className = raining > 0 ? 'rain' : 'live';
+
+  // sort by value descending
+  const sorted = [...stations].sort((a,b) => b.value - a.value);
+
+  sorted.forEach(s => {
+    const { color, border, size } = rainfallColor(s.value);
+    const label = rainfallLabel(s.value);
+
+    // map marker
+    if (s.lat && s.lng) {
+      const icon = L.divIcon({
+        className:'',
+        html:`<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:1.5px solid ${border};box-shadow:0 0 6px ${color}99;opacity:0.9;"></div>`,
+        iconSize:[size,size], iconAnchor:[size/2,size/2]
+      });
+      const mk = L.marker([s.lat, s.lng], {icon}).addTo(map);
+      mk.bindPopup(`<b style="font-size:12px">${s.name}</b><br>
+        <span style="color:#8b949e">Rainfall:</span> <b style="color:${border}">${s.value.toFixed(1)} mm</b><br>
+        <span style="color:#8b949e">Status:</span> ${label}<br>
+        <span style="color:#8b949e">Station ID:</span> ${s.id}`);
+      markers.push(mk);
+
+      // sidebar row
+      const row = document.createElement('div');
+      row.className = 'station-row';
+      row.innerHTML = `<span class="station-name" title="${s.name}">${s.name}</span>
+        <span class="station-val" style="color:${stationColor(s.value)}">${s.value.toFixed(1)} mm</span>`;
+      row.onclick = () => { map.setView([s.lat, s.lng], 14); mk.openPopup(); };
+      list.appendChild(row);
+    }
+  });
+}
+
+async function fetchViaClaudeAPI() {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 1000,
+      tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+      system: `You fetch weather data and return only raw JSON. Fetch the URL provided and return ONLY the JSON response body with no explanation, no markdown, no code blocks.`,
+      messages: [{ role: 'user', content: `Fetch this URL and return only the raw JSON: ${API}` }]
+    })
+  });
+  if (!res.ok) throw new Error(`Claude API ${res.status}`);
+  const data = await res.json();
+  const text = data.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  const clean = text.replace(/```json|```/g, '').trim();
+  const start = clean.indexOf('{');
+  const end   = clean.lastIndexOf('}');
+  if (start === -1) throw new Error('No JSON');
+  return JSON.parse(clean.substring(start, end + 1));
+}
+
+async function fetchViaDirect(url) {
+  const res = await fetch(url, { headers:{ Accept:'application/json' } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
+
+function parseStations(json) {
+  // handle multiple response shapes from data.gov.sg
+  const readings  = json?.data?.readings?.[0]?.data || json?.readings?.[0]?.data || json?.items?.[0]?.readings || [];
+  const metadata  = json?.data?.stations || json?.stations || json?.metadata?.stations || [];
+
+  // build station map from metadata
+  const stationMap = {};
+  metadata.forEach(s => {
+    stationMap[s.id] = {
+      id: s.id,
+      name: s.name || s.id,
+      lat: s.location?.latitude  || s.lat,
+      lng: s.location?.longitude || s.lng,
+      value: 0
+    };
+  });
+
+  // apply readings
+  readings.forEach(r => {
+    const id = r.stationId || r.station_id || r.id;
+    if (stationMap[id]) stationMap[id].value = parseFloat(r.value) || 0;
+    else stationMap[id] = { id, name: id, lat: null, lng: null, value: parseFloat(r.value) || 0 };
+  });
+
+  return Object.values(stationMap);
+}
+
+async function load() {
+  document.getElementById('spin-wrap').style.display = 'flex';
+  const pill  = document.getElementById('pill');
+  const sbar  = document.getElementById('sbar-text');
+  const retry = document.getElementById('retry-btn');
+  pill.textContent = 'connecting…'; pill.className = 'pill warn';
+  retry.style.display = 'none';
+
+  let stations = null;
+
+  // 1 — Claude API relay
+  try {
+    const json = await fetchViaClaudeAPI();
+    stations = parseStations(json);
+  } catch(e) {}
+
+  // 2 — direct / proxy
+  if (!stations) {
+    for (const url of PROXIES) {
+      try {
+        const json = await fetchViaDirect(url);
+        stations = parseStations(json);
+        if (stations.length) break;
+      } catch(e) { continue; }
+    }
+  }
+
+  if (stations && stations.length) {
+    render(stations);
+    const t = new Date().toLocaleTimeString('en-SG', { hour:'2-digit', minute:'2-digit' });
+    pill.textContent = `Live \u2022 ${t} SGT`; pill.className = 'pill ok';
+    sbar.textContent = `${stations.length} stations  \u00b7  Source: NEA data.gov.sg  \u00b7  Auto-refresh: 5 min`;
+  } else {
+    pill.textContent = 'Unreachable'; pill.className = 'pill err';
+    sbar.textContent = 'Could not fetch rainfall data — retrying in 5 min';
+    retry.style.display = 'inline';
+    document.getElementById('list').innerHTML = `<div style="padding:24px 12px;text-align:center;font-size:10px;color:#8b949e;">
+      Could not load station data.<br>Will retry automatically.</div>`;
+  }
+
+  document.getElementById('spin-wrap').style.display = 'none';
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(load, 5 * 60 * 1000); // 5 min refresh matches NEA update frequency
+}
+
+load();
+</script>
+</body>
+</html>
